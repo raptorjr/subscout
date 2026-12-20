@@ -3,7 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
 app = FastAPI()
-PUSHED, GRABBED, CFS = [], [], []
+PUSHED, GRABBED, CFS, QUEUE, HIST = [], [], [], [], []
 
 MOVIES = [
     {"id": 1, "title": "Dune Part Two", "year": 2024, "imdbId": "tt15239678", "hasFile": True,
@@ -61,6 +61,9 @@ def episodes(seriesId: int):
 async def push(request: Request):
     b = await request.json()
     PUSHED.append(b)
+    if "REJECTME" not in b["title"]:
+        QUEUE.append({"title": b["title"], "status": "downloading", "trackedDownloadStatus": "ok",
+                      "trackedDownloadState": "downloading", "size": 100, "sizeleft": 40, "timeleft": "00:05:00"})
     if "REJECTME" in b["title"]:
         return [{"title": b["title"], "rejected": True, "rejections": ["Not an upgrade for existing movie file"]}]
     return [{"title": b["title"], "rejected": False}]
@@ -76,7 +79,53 @@ def releases(request: Request):
 @app.post("/sonarr/api/v3/release")
 async def grab(request: Request):
     GRABBED.append(await request.json())
+    QUEUE.append({"title": "Dune.Part.Two.2024.REJECTME.NORDiC.1080p-GRP2", "status": "downloading",
+                  "trackedDownloadState": "downloading", "size": 100, "sizeleft": 100})
     return {}
+
+
+@app.get("/{a}/api/v3/queue")
+def queue(a: str):
+    return {"records": QUEUE}
+
+
+@app.get("/radarr/api/v3/movie/{mid}")
+def movie(mid: int):
+    return next(m for m in MOVIES if m["id"] == mid)
+
+
+@app.get("/radarr/api/v3/history/movie")
+@app.get("/sonarr/api/v3/history/series")
+def history():
+    return HIST
+
+
+@app.post("/_sim")
+async def sim(request: Request):
+    """Simulate what happens in Radarr/Sonarr: {"do": "import"|"fail"|"block", "title":..., ...}"""
+    b = await request.json()
+    QUEUE[:] = [q for q in QUEUE if q["title"] != b["title"]] if b["do"] in ("import", "fail") else QUEUE
+    if b["do"] == "fail":
+        HIST.append({"eventType": "downloadFailed", "sourceTitle": b["title"], "date": "2099-01-01T00:00:00Z",
+                     "data": {"message": "Unpacking failed, archive missing"}})
+    elif b["do"] == "block":
+        for q in QUEUE:
+            if q["title"] == b["title"]:
+                q.update(trackedDownloadStatus="warning", trackedDownloadState="importBlocked",
+                         statusMessages=[{"title": "x", "messages": ["Not an upgrade for existing movie file"]}])
+    elif b["do"] == "import" and "movie" in b:
+        m = next(m for m in MOVIES if m["id"] == b["movie"])
+        m["movieFile"] = {"id": 900 + len(HIST) * 10 + len(PUSHED) + len(GRABBED), "relativePath": b["title"] + ".mkv", "releaseGroup": b["title"].split("-")[-1],
+                          "size": 1, "quality": {"quality": {"name": "Bluray-1080p"}},
+                          "mediaInfo": {"subtitles": b["subs"]} if b.get("subs") is not None else None}
+    elif b["do"] == "import" and "episodes" in b:
+        for i, e in enumerate(EPISODES):
+            if e["id"] in b["episodes"]:
+                fid = 800 + i
+                e["episodeFileId"] = fid
+                EPFILES.append({"id": fid, "seasonNumber": 1, "relativePath": b["title"] + ".mkv", "releaseGroup": "NORDiCGRP",
+                                "quality": {"quality": {"name": "Bluray-1080p"}}, "size": 1, "mediaInfo": {"subtitles": b["subs"]}})
+    return {"ok": True}
 
 
 @app.get("/{a}/api/v3/customformat")

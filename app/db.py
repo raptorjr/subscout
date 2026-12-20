@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS groups (
     lib_nordic INTEGER DEFAULT 0, lib_total INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, updated REAL
 );
 CREATE TABLE IF NOT EXISTS api_calls (ts REAL);
+CREATE TABLE IF NOT EXISTS grabs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, arr_id INTEGER, series_id INTEGER, season INTEGER,
+    episode_ids TEXT, item_ids TEXT, old_file_ids TEXT, guid TEXT, title TEXT, label TEXT,
+    grabbed_at REAL, state TEXT, message TEXT, subs TEXT, checked_at REAL, finished_at REAL, dismissed INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS verdicts (guid TEXT PRIMARY KEY, title TEXT, verdict TEXT, subs TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS log (ts REAL, level TEXT, msg TEXT);
 """
 

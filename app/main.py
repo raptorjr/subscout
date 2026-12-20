@@ -6,7 +6,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, jobs
+from . import db, jobs, tracker
 from .arr import Arr, ArrError
 from .geek import Geek, GeekError
 
@@ -51,10 +51,16 @@ def test(what: str):
 
 @app.get("/api/summary")
 def summary():
-    c = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM items WHERE ignored=0 GROUP BY status")}
-    f = {r["best_found"]: r["n"] for r in db.q(
-        "SELECT best_found, COUNT(*) n FROM items WHERE status!='nordic' AND ignored=0 GROUP BY best_found")}
-    return {"counts": c, "found": f, "job": jobs.state(),
+    idx = tracker.pending_index()
+    c, f = {}, {}
+    for r in db.q("SELECT kind, arr_id, episode_ids, status, best_found FROM items WHERE ignored=0"):
+        if tracker.is_pending(r, idx):
+            continue
+        c[r["status"]] = c.get(r["status"], 0) + 1
+        if r["status"] != "nordic":
+            f[r["best_found"]] = f.get(r["best_found"], 0) + 1
+    g = {r["state"]: r["n"] for r in db.q("SELECT state, COUNT(*) n FROM grabs WHERE dismissed=0 GROUP BY state")}
+    return {"counts": c, "found": f, "job": jobs.state(), "grabs": g,
             "last_scan": (db.q("SELECT MAX(scanned_at) t FROM items")[0]["t"])}
 
 
@@ -83,23 +89,64 @@ def item_filter(status="missing", kind="all", q="", found="all"):
 @app.get("/api/items")
 def items(status: str = "missing", kind: str = "all", q: str = "", found: str = "all"):
     where, args = item_filter(status, kind, q, found)
-    rows = db.q(f"SELECT * FROM items WHERE {where} "
-                "ORDER BY title, season, episode LIMIT 3000", args)
-    return rows
+    idx = tracker.pending_index()
+    rows = []
+    for r in db.q(f"SELECT * FROM items WHERE {where} ORDER BY title, season, episode", args):
+        r["pending"] = tracker.is_pending(r, idx)
+        if status == "all" or not r["pending"]:
+            rows.append(r)
+    return rows[:3000]
 
 
 @app.get("/api/items/{item_id}/results")
-def item_results(item_id: str):
-    rows = db.q("SELECT * FROM results WHERE item_id=?", (item_id,))
+def item_results(item_id: str, all: int = 0):
+    verd = tracker.verdicts()
+    rows, hidden = [], 0
+    for r in db.q("SELECT * FROM results WHERE item_id=?", (item_id,)):
+        v = verd.get(r["guid"]) or verd.get(r["title"].lower())
+        r["verdict"] = v["verdict"] if v else None
+        r["verdict_subs"] = v["subs"] if v else None
+        if r["verdict"] in ("nosubs", "failed") and not all:
+            hidden += 1
+            continue
+        rows.append(r)
     sc = jobs.group_scores()
     rank = {"nordic": 3, "english": 2, "unknown": 1, "none": 0}
     src = {"indexer": 2, "name": 1, "name?": 0, "": 0}
     for r in rows:
         r["group_score"] = round(sc.get((r["grp"] or "").lower(), 0) * 100)
         r.pop("link", None)  # contains the API key — never sent to the browser
-    rows.sort(key=lambda r: (-rank.get(r["status"], 0), -src.get(r["subs_source"], 0),
+    rows.sort(key=lambda r: (r["verdict"] in ("nosubs", "failed"), -(r["verdict"] == "ok"),
+                             -rank.get(r["status"], 0), -src.get(r["subs_source"], 0),
                              -r["group_score"], -(r["size"] or 0)))
+    return {"results": rows, "hidden": hidden}
+
+
+@app.get("/api/grabs")
+def grabs():
+    rows = db.q("SELECT * FROM grabs WHERE dismissed=0 ORDER BY grabbed_at DESC LIMIT 200")
+    for r in rows:
+        r["active"] = r["state"] in tracker.ACTIVE
     return rows
+
+
+@app.post("/api/grabs/check")
+def grabs_check():
+    n = tracker.check_all()
+    return {"ok": True, "msg": f"Checked {n} grab(s)" if n else "Nothing to check"}
+
+
+@app.post("/api/grabs/{grab_id}/{action}")
+def grab_action(grab_id: int, action: str):
+    if action == "dismiss":
+        tracker.dismiss(grab_id)
+    elif action == "cancel":
+        tracker.cancel(grab_id)
+    elif action == "unhide":
+        tracker.forget_verdict(grab_id)
+    else:
+        raise HTTPException(404)
+    return {"ok": True}
 
 
 @app.post("/api/items/{item_id}/ignore")
@@ -191,6 +238,18 @@ def _scheduler():
 
 
 threading.Thread(target=_scheduler, daemon=True).start()
+
+
+def _tracker_loop():
+    while True:
+        time.sleep(120)
+        try:
+            tracker.check_all()
+        except Exception as e:  # noqa: BLE001
+            db.log(f"Grab tracker: {e}", "error")
+
+
+threading.Thread(target=_tracker_loop, daemon=True).start()
 
 
 def _start(name, fn, *args):

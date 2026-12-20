@@ -8,6 +8,7 @@ import traceback
 from . import db
 from .arr import Arr, ArrError, regex_spec
 from .geek import Geek, GeekError, LimitReached
+from . import tracker
 from .langs import classify, names, parse_language_list, parse_release_name, release_group
 
 _state = {"running": None, "progress": 0, "total": 0, "message": "", "started": None, "stop": False}
@@ -215,7 +216,9 @@ def _store_results(item_ids_for, results):
 
 def _update_best(iid):
     rank = {"nordic": 3, "english": 2}
-    rows = db.q("SELECT status FROM results WHERE item_id=?", (iid,))
+    bad = {g for g, v in tracker.verdicts().items() if v["verdict"] in ("nosubs", "failed")}
+    rows = [r for r in db.q("SELECT guid, title, status FROM results WHERE item_id=?", (iid,))
+            if r["guid"] not in bad and r["title"].lower() not in bad]
     best = max((r["status"] for r in rows), key=lambda s: rank.get(s, 0), default=None)
     db.x("UPDATE items SET searched_at=?, best_found=? WHERE id=?",
          (time.time(), best if best in rank else "nothing", iid))
@@ -277,8 +280,10 @@ def search_missing(limit: int, where: str = "status!='nordic' AND ignored=0", ar
     s = db.get_settings()
     # Files never searched come first; English-only files come after files with no subs when English is acceptable.
     eng_last = "(status='english')," if s.get("english_ok") else ""
-    rows = db.q(f"SELECT id FROM items WHERE ({where}) AND status IN ('none','english','unknown') "
-                f"ORDER BY (searched_at IS NOT NULL), {eng_last} searched_at, title LIMIT ?", (*args, limit))
+    idx = tracker.pending_index()
+    rows = [r for r in db.q(f"SELECT * FROM items WHERE ({where}) AND status IN ('none','english','unknown') "
+                            f"ORDER BY (searched_at IS NOT NULL), {eng_last} searched_at, title", args)
+            if not tracker.is_pending(r, idx)][:limit]
     if not rows:
         _state["message"] = "Nothing to search in the current filter"
         return
@@ -290,6 +295,9 @@ def grab(item_id: str, guid: str) -> str:
     s = db.get_settings()
     it = db.q("SELECT * FROM items WHERE id=?", (item_id,))[0]
     r = db.q("SELECT * FROM results WHERE item_id=? AND guid=?", (item_id, guid))[0]
+    if db.q(f"SELECT 1 FROM grabs WHERE guid=? AND state IN ({','.join('?' * len(tracker.ACTIVE))})",
+            (guid, *tracker.ACTIVE)):
+        raise ArrError("This release is already on its way — see the Grabs tab")
     app = _radarr(s) if it["kind"] == "movie" else _sonarr(s)
     rej = app.push_release(r["title"], r["link"], r["pub"])
     if rej:
@@ -303,9 +311,15 @@ def grab(item_id: str, guid: str) -> str:
         msg = f"Sent to {app.name} as a manual grab (normal rules said: {'; '.join(rej)})"
     else:
         msg = f"Sent to {app.name}"
-    db.x("UPDATE results SET grabbed_at=? WHERE item_id=? AND guid=?", (time.time(), item_id, guid))
+    db.x("UPDATE results SET grabbed_at=? WHERE guid=?", (time.time(), guid))
+    # A season pack covers every episode it was found for in this season
+    covered = [x["item_id"] for x in db.q("SELECT item_id FROM results WHERE guid=?", (guid,))] \
+        if it["kind"] == "episode" and not _EP_RX.search(r["title"]) else [item_id]
+    if item_id not in covered:
+        covered.append(item_id)
+    tracker.record(covered, r, msg, app)
     db.log(f"Grabbed {r['title']} for {it['title']}: {msg}")
-    return msg
+    return msg + ". Follow it in the Grabs tab."
 
 
 # ---------------------------------------------------------------- custom formats

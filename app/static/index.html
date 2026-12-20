@@ -12,7 +12,7 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px so
 h1{font-size:18px;margin:0 0 8px;display:flex;align-items:center;gap:8px}
 h1 small{color:var(--mut);font-weight:400;font-size:12px;margin-left:auto}
 nav{display:flex;gap:4px;overflow-x:auto}
-nav button{background:none;border:0;color:var(--mut);padding:8px 12px;font:inherit;border-bottom:2px solid transparent;cursor:pointer}
+nav button{white-space:nowrap;flex:none;background:none;border:0;color:var(--mut);padding:8px 7px;font:inherit;border-bottom:2px solid transparent;cursor:pointer}
 nav button.on{color:var(--fg);border-color:var(--acc)}
 main{padding:14px;max-width:1000px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
@@ -53,6 +53,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
   <h1>SubScout <small id="api"></small></h1>
   <nav>
     <button data-tab="library" class="on">Library</button>
+    <button data-tab="grabs">Grabs <span id="grabCount" class="pill english hidden" style="margin-left:2px;padding:1px 6px"></span></button>
     <button data-tab="groups">Groups</button>
     <button data-tab="activity">Activity</button>
     <button data-tab="settings">Settings</button>
@@ -89,6 +90,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     </div>
   </div>
   <div class="card" id="items"><div class="muted">Loading…</div></div>
+</section>
+
+<section id="grabs" class="hidden">
+  <div class="card">
+    <p class="muted" style="margin-top:0">Releases you grabbed. SubScout follows each one in Radarr/Sonarr every few minutes. Releases that fail, or turn out to have no Swedish/Norwegian subtitles, are hidden from future searches.</p>
+    <button class="btn sec" onclick="checkGrabs(this)">Check now</button>
+  </div>
+  <div class="card" id="grabList"><div class="muted">Loading…</div></div>
 </section>
 
 <section id="groups" class="hidden">
@@ -149,22 +158,24 @@ const size = b => b ? (b/1073741824).toFixed(1)+' GB' : '';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x===b));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('hidden', s.id !== b.dataset.tab));
-  ({groups:loadGroups, activity:loadLog, settings:loadSettings, library:loadItems})[b.dataset.tab]();
+  ({grabs:loadGrabs, groups:loadGroups, activity:loadLog, settings:loadSettings, library:loadItems})[b.dataset.tab]();
 });
 
 async function loadSummary(){
-  const s = await api('/api/summary'), c = s.counts, f = s.found;
+  const s = await api('/api/summary'), c = s.counts, f = s.found, g = s.grabs || {};
+  const waiting = (g.sent||0)+(g.downloading||0)+(g.needs_import||0);
+  $('grabCount').textContent = waiting; $('grabCount').classList.toggle('hidden', !waiting);
   const missing = (c.none||0)+(c.english||0)+(c.unknown||0);
   $('tiles').innerHTML = [
     ['missing', missing, 'Missing Swedish/Norwegian'], ['none', c.none||0, 'No subtitles'],
     ['english', c.english||0, 'English only'], ['nordic', c.nordic||0, 'Have Swedish/Norwegian'],
-    ['found', f.nordic||0, 'Better release found']
+    ['found', f.nordic||0, 'Better release found'], ['grabs', waiting, 'Grabbed, on the way']
   ].map(([k,n,l]) => `<div class="tile" onclick="tile('${k}')"><b>${n}</b><span>${l}</span></div>`).join('');
   job(s.job);
   if(!s.last_scan) $('items').innerHTML = '<div class="muted">No scan yet. Fill in Settings, then press <b>Scan library</b>.</div>';
   return s;
 }
-function tile(k){ if(k==='found'){ $('fStatus').value='missing'; $('fFound').value='nordic'; } else { $('fStatus').value=k; $('fFound').value='all'; } loadItems(); }
+function tile(k){ if(k==='grabs'){ document.querySelector('[data-tab=grabs]').click(); return; } if(k==='found'){ $('fStatus').value='missing'; $('fFound').value='nordic'; } else { $('fStatus').value=k; $('fFound').value='all'; } loadItems(); }
 
 let wasRunning = false, jobRunning = false, jobHidden = false;
 function hideJob(){ jobHidden = true; $('job').style.display = 'none'; }
@@ -197,7 +208,7 @@ async function loadItems(){
   $('items').innerHTML = rows.map(r => {
     const name = r.kind==='movie' ? `${esc(r.title)} <span class="muted">(${r.year||''})</span>`
       : `${esc(r.series_title)} <span class="muted">S${String(r.season).padStart(2,'0')}E${String(r.episode??'').padStart(2,'0')}</span>`;
-    const found = r.best_found==='nordic' ? '<span class="pill nordic">better release found</span>'
+    const found = r.pending ? '<span class="pill english">grabbed, on the way</span>' : r.status==='nordic' ? '' : r.best_found==='nordic' ? '<span class="pill nordic">better release found</span>'
       : r.best_found==='english' ? '<span class="pill english">English release found</span>'
       : r.best_found==='nothing' ? '<span class="pill">nothing better</span>' : '';
     return `<div class="item"><div class="ih" onclick="toggle(event,'${r.id}')">
@@ -214,21 +225,45 @@ const el = id => $('res_'+id.replace(':','_'));
 
 async function showResults(id){
   const box = el(id); if(!box) return;
-  const rows = await api(`/api/items/${encodeURIComponent(id)}/results`);
+  const showAll = box.dataset.all === '1';
+  const data = await api(`/api/items/${encodeURIComponent(id)}/results?all=${showAll?1:0}`), rows = data.results;
+  const VERD = {ok:['nordic','Verified: had Swedish/Norwegian'], nosubs:['none','Tried: no Swedish/Norwegian'], failed:['none','Tried: download failed']};
   const src = {indexer:'NZBGeek info', name:'from name', 'name?':'guess from name', '':''};
   box.innerHTML = (rows.length ? rows.slice(0,25).map(r => `<div class="r"><div class="it">${esc(r.title)}
-      <div class="meta"><span class="pill ${r.status}">${esc(r.subs || LBL[r.status])}</span> ${src[r.subs_source]} · ${size(r.size)}${r.grp?' · '+esc(r.grp)+' ('+r.group_score+')':''}</div></div>
+      <div class="meta">${r.verdict ? `<span class="pill ${VERD[r.verdict][0]}">${VERD[r.verdict][1]}</span> ` : ''}<span class="pill ${r.status}">${esc(r.subs || LBL[r.status])}</span> ${src[r.subs_source]} · ${size(r.size)}${r.grp?' · '+esc(r.grp)+' ('+r.group_score+')':''}</div></div>
       <button class="btn ${r.grabbed_at?'sec':''}" onclick='grab(${JSON.stringify(id)}, ${JSON.stringify(r.guid)}, this)'>${r.grabbed_at?'Grabbed':'Grab'}</button></div>`).join('')
     : '<div class="muted">Not searched yet, or no releases found.</div>')
+    + (data.hidden ? `<div class="muted" style="margin-top:6px;font-size:13px">${data.hidden} release(s) hidden because they failed or had no Swedish/Norwegian subs · <a href="#" style="color:var(--acc)" onclick='event.preventDefault(); el(${JSON.stringify(id)}).dataset.all="1"; showResults(${JSON.stringify(id)})'>show</a></div>` : '')
     + `<div class="row" style="margin-top:8px"><button class="btn sec jobbtn" data-job="Search" ${jobRunning?'disabled':''} onclick='searchOne(${JSON.stringify(id)}, this)'>Search now</button>
        <button class="btn sec" onclick='ignore(${JSON.stringify(id)})'>${$('fStatus').value==='ignored'?'Un-ignore':'Ignore'}</button></div>`;
 }
-async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonarr for download?')) return; const r = await busy(b, () => post('/api/grab', {item_id:id, guid})); toast(r.msg); if(r.ok){ b.textContent='Grabbed'; b.classList.add('sec'); } }
+async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonarr for download?')) return; const r = await busy(b, () => post('/api/grab', {item_id:id, guid})); toast(r.msg); if(r.ok){ open.delete(id); loadSummary(); loadItems(); } }
 async function ignore(id){ await post(`/api/items/${encodeURIComponent(id)}/ignore`, {ignored: $('fStatus').value!=='ignored'}); open.delete(id); loadItems(); loadSummary(); }
 async function scan(b){ await startJob(b, '/api/scan'); }
 async function searchMissing(b){ await startJob(b, '/api/search', {limit: settings.auto_count || 20, filter: {status:$('fStatus').value, kind:$('fKind').value, found:$('fFound').value, q:$('fQ').value}}); }
 async function searchSelected(b){ const ids = [...selected]; selected.clear(); document.querySelectorAll('.ih input').forEach(c => c.checked = false); $('searchSel').textContent='Search selected'; await startJob(b, '/api/search', {ids}); }
 async function searchOne(id, b){ await startJob(b, '/api/search', {ids:[id]}); }
+
+const GSTATE = {sent:['','Sent'], downloading:['english','Downloading'], needs_import:['english','Needs manual import'],
+  ok:['nordic','Got Swedish/Norwegian subs'], nosubs:['none','No Swedish/Norwegian subs'], failed:['none','Download failed'],
+  stuck:['none','Stuck'], unknown:['','Imported, subs unknown'], cancelled:['','Stopped tracking']};
+const ago = t => { const m = Math.round((Date.now()/1000 - t)/60); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m/60)} h ago` : `${Math.round(m/1440)} d ago`; };
+async function loadGrabs(){
+  const rows = await api('/api/grabs');
+  $('grabList').innerHTML = rows.length ? rows.map(g => {
+    const [cls, lbl] = GSTATE[g.state] || ['', g.state];
+    const btns = g.active ? `<button class="btn sec" onclick="grabAct(${g.id},'cancel',this)">Stop tracking</button>`
+      : `<button class="btn sec" onclick="grabAct(${g.id},'dismiss',this)">Dismiss</button>`
+        + (['nosubs','failed'].includes(g.state) ? ` <button class="btn sec" onclick="grabAct(${g.id},'unhide',this)">Allow this release again</button>` : '');
+    return `<div class="item"><div class="it"><b>${esc(g.label)}</b> <span class="pill ${cls}">${g.active?'<span class="spin" style="width:9px;height:9px;border-width:1.5px;margin-right:4px"></span>':''}${lbl}</span>
+      <div class="meta">${esc(g.title)} · grabbed ${ago(g.grabbed_at)}</div>
+      <div style="font-size:13px;margin:4px 0 8px">${esc(g.message||'')}</div>
+      <div class="row">${btns}</div></div></div>`;
+  }).join('') : '<div class="muted">Nothing grabbed yet.</div>';
+}
+async function grabAct(id, a, b){ await busy(b, () => post(`/api/grabs/${id}/${a}`)); if(a==='unhide') toast('This release will show up in search results again'); loadGrabs(); loadSummary(); }
+async function checkGrabs(b){ const r = await busy(b, () => post('/api/grabs/check')); toast(r.msg); loadGrabs(); loadSummary(); }
+setInterval(() => { if(!$('grabs').classList.contains('hidden')) loadGrabs().catch(()=>{}); loadSummary().catch(()=>{}); }, 30000);
 
 async function loadGroups(){
   const rows = await api('/api/groups');
