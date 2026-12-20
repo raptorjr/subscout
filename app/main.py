@@ -58,8 +58,7 @@ def summary():
             "last_scan": (db.q("SELECT MAX(scanned_at) t FROM items")[0]["t"])}
 
 
-@app.get("/api/items")
-def items(status: str = "missing", kind: str = "all", q: str = "", found: str = "all"):
+def item_filter(status="missing", kind="all", q="", found="all"):
     where, args = ["1=1"], []
     if status == "missing":
         where.append("status!='nordic' AND ignored=0")
@@ -78,7 +77,13 @@ def items(status: str = "missing", kind: str = "all", q: str = "", found: str = 
     if q:
         where.append("(title LIKE ? OR file_name LIKE ?)")
         args += [f"%{q}%", f"%{q}%"]
-    rows = db.q(f"SELECT * FROM items WHERE {' AND '.join(where)} "
+    return " AND ".join(where), args
+
+
+@app.get("/api/items")
+def items(status: str = "missing", kind: str = "all", q: str = "", found: str = "all"):
+    where, args = item_filter(status, kind, q, found)
+    rows = db.q(f"SELECT * FROM items WHERE {where} "
                 "ORDER BY title, season, episode LIMIT 3000", args)
     return rows
 
@@ -114,7 +119,9 @@ def search(body: dict = Body(...)):
     if body.get("ids"):
         _start("Search", jobs.search, list(body["ids"]))
     else:
-        _start("Search missing", jobs.search_missing, int(body.get("limit") or 20))
+        f = body.get("filter") or {}
+        where, args = item_filter(f.get("status", "missing"), f.get("kind", "all"), f.get("q", ""), f.get("found", "all"))
+        _start("Search missing", jobs.search_missing, int(body.get("limit") or 20), where, args)
     return jobs.state()
 
 

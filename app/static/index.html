@@ -66,7 +66,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
   <div class="card">
     <div class="row">
       <button class="btn jobbtn" data-job="Library scan" onclick="scan(this)">Scan library</button>
-      <button class="btn jobbtn" data-job="Search missing" onclick="searchMissing(this)">Search next <span id="nextn">20</span> missing</button>
+      <button class="btn jobbtn" data-job="Search missing" onclick="searchMissing(this)">Search next <span id="nextn">20</span> in list</button>
       <button class="btn sec jobbtn" data-job="Search" id="searchSel" onclick="searchSelected(this)" disabled>Search selected</button>
     </div>
     <div class="row" style="margin-top:10px">
@@ -226,7 +226,7 @@ async function showResults(id){
 async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonarr for download?')) return; const r = await busy(b, () => post('/api/grab', {item_id:id, guid})); toast(r.msg); if(r.ok){ b.textContent='Grabbed'; b.classList.add('sec'); } }
 async function ignore(id){ await post(`/api/items/${encodeURIComponent(id)}/ignore`, {ignored: $('fStatus').value!=='ignored'}); open.delete(id); loadItems(); loadSummary(); }
 async function scan(b){ await startJob(b, '/api/scan'); }
-async function searchMissing(b){ await startJob(b, '/api/search', {limit: settings.auto_count || 20}); }
+async function searchMissing(b){ await startJob(b, '/api/search', {limit: settings.auto_count || 20, filter: {status:$('fStatus').value, kind:$('fKind').value, found:$('fFound').value, q:$('fQ').value}}); }
 async function searchSelected(b){ const ids = [...selected]; selected.clear(); document.querySelectorAll('.ih input').forEach(c => c.checked = false); $('searchSel').textContent='Search selected'; await startJob(b, '/api/search', {ids}); }
 async function searchOne(id, b){ await startJob(b, '/api/search', {ids:[id]}); }
 

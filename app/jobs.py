@@ -273,12 +273,15 @@ def search(item_ids: list[str]):
     db.log(f"Search: {len(units)} NZBGeek searches, Nordic found for {found}")
 
 
-def search_missing(limit: int):
+def search_missing(limit: int, where: str = "status!='nordic' AND ignored=0", args=()):
     s = db.get_settings()
     # Files never searched come first; English-only files come after files with no subs when English is acceptable.
     eng_last = "(status='english')," if s.get("english_ok") else ""
-    rows = db.q(f"SELECT id FROM items WHERE status IN ('none','english','unknown') AND ignored=0 "
-                f"ORDER BY (searched_at IS NOT NULL), {eng_last} searched_at, title LIMIT ?", (limit,))
+    rows = db.q(f"SELECT id FROM items WHERE ({where}) AND status IN ('none','english','unknown') "
+                f"ORDER BY (searched_at IS NOT NULL), {eng_last} searched_at, title LIMIT ?", (*args, limit))
+    if not rows:
+        _state["message"] = "Nothing to search in the current filter"
+        return
     search([r["id"] for r in rows])
 
 
