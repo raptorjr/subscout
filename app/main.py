@@ -144,6 +144,11 @@ def grab_action(grab_id: int, action: str):
         tracker.cancel(grab_id)
     elif action == "unhide":
         tracker.forget_verdict(grab_id)
+    elif action == "import":
+        try:
+            return {"ok": True, "msg": tracker.import_now(grab_id)}
+        except (ArrError, IndexError) as e:
+            return {"ok": False, "msg": str(e)}
     else:
         raise HTTPException(404)
     return {"ok": True}

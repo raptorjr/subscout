@@ -303,11 +303,16 @@ def grab(item_id: str, guid: str) -> str:
     if rej:
         # The app's normal rules refused it (usually "not an upgrade"). Use its interactive search,
         # which is the same as clicking the release in Radarr/Sonarr yourself.
-        params = {"movieId": it["arr_id"]} if it["kind"] == "movie" else (
-            {"episodeId": json.loads(it["episode_ids"])[0]} if _EP_RX.search(r["title"])
-            else {"seriesId": it["series_id"], "seasonNumber": it["season"]})
-        if not app.interactive_grab(r["title"], **params):
-            raise ArrError(f"{app.name} refused it ({'; '.join(rej)}) and the release was not in its own search")
+        if it["kind"] == "movie":
+            searches = [{"movieId": it["arr_id"]}]
+        else:
+            season = {"seriesId": it["series_id"], "seasonNumber": it["season"]}
+            ep = {"episodeId": json.loads(it["episode_ids"])[0]} if json.loads(it["episode_ids"] or "[]") else None
+            searches = ([ep, season] if _EP_RX.search(r["title"]) else [season, ep])
+            searches = [x for x in searches if x]
+        if not app.interactive_grab(r["title"], r["guid"], searches):
+            raise ArrError(f"{app.name} refused it ({'; '.join(rej)}), and the release didn't show up in "
+                           f"{app.name}'s own search either, so it can't be sent as a manual grab")
         msg = f"Sent to {app.name} as a manual grab (normal rules said: {'; '.join(rej)})"
     else:
         msg = f"Sent to {app.name}"

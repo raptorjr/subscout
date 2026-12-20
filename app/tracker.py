@@ -172,9 +172,22 @@ def _check_one(g, app, queue):
                 or qi.get("errorMessage") or ""
             if state in ("failedPending", "failed"):
                 return _finish(g, "failed", f"Download failed: {msgs or state} — release hidden from future searches", "")
+            if qi.get("downloadId") and qi["downloadId"] != g.get("download_id"):
+                db.x("UPDATE grabs SET download_id=? WHERE id=?", (qi["downloadId"], g["id"]))
+                g = dict(g, download_id=qi["downloadId"])
             if qi.get("trackedDownloadStatus") == "warning" or state == "importBlocked":
+                if (db.get_settings().get("auto_import") and g.get("download_id") and _only_upgrade_reasons(msgs)
+                        and not g.get("import_tried")):
+                    db.x("UPDATE grabs SET import_tried=1 WHERE id=?", (g["id"],))
+                    try:
+                        n = app.manual_import(g["download_id"])
+                        return _set(g, "downloading", f"{app.name} said '{msgs}' — imported it anyway ({n}), "
+                                                      f"checking the result…")
+                    except ArrError as e:
+                        msgs = f"{msgs}; automatic import failed: {e}"
                 return _set(g, "needs_import", f"Downloaded but {app.name} won't import it automatically: "
-                                               f"{msgs or state}. Open {app.name} → Activity to import it.")
+                                               f"{msgs or state}. Press 'Import now', or import it in "
+                                               f"{app.name} → Activity.")
             left = qi.get("sizeleft") or 0
             total = qi.get("size") or 0
             pct = f"{100 * (1 - left / total):.0f}% " if total else ""
@@ -185,6 +198,26 @@ def _check_one(g, app, queue):
         return _finish(g, "stuck", "Nothing happened for 3 days — not in the queue, not imported", "")
     return _set(g, g["state"], f"Not in {app.name}'s queue yet" if g["state"] == "sent"
                 else f"Left the queue — waiting for {app.name} to import")
+
+
+_UPGRADE_WORDS = ("upgrade", "custom format score", "equal or higher", "existing file", "not an improvement",
+                  "quality cutoff", "already meets cutoff")
+
+
+def _only_upgrade_reasons(msgs: str) -> bool:
+    """True when every rejection is just 'the file you have is as good' — safe to import anyway."""
+    parts = [p.strip().lower() for p in (msgs or "").split(";") if p.strip()]
+    return bool(parts) and all(any(w in p for w in _UPGRADE_WORDS) for p in parts)
+
+
+def import_now(grab_id: int) -> str:
+    g = db.q("SELECT * FROM grabs WHERE id=?", (grab_id,))[0]
+    if not g.get("download_id"):
+        raise ArrError("Don't know which download this is yet — wait for the next check")
+    app = _app(g["kind"], db.get_settings())
+    n = app.manual_import(g["download_id"])
+    _set(g, "downloading", f"Import started ({n}) — checking the result…")
+    return f"Asked {app.name} to import {n}"
 
 
 def _imported_at(g, now):

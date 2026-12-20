@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = {
     "search_delay": 5,        # seconds between NZBGeek requests
     "daily_limit": 100,       # max NZBGeek API calls SubScout itself may use per day
     "english_ok": True,       # treat English-only as "good enough" (lower priority)
+    "auto_import": True,      # import "not an upgrade" downloads automatically (you chose to replace the file)
     "auto_enabled": False,    # nightly scan + search
     "auto_hour": 4,           # local hour for the nightly run
     "auto_count": 20,         # how many missing files to search per night
@@ -65,6 +66,11 @@ def conn() -> sqlite3.Connection:
             _conn.row_factory = sqlite3.Row
             _conn.execute("PRAGMA journal_mode=WAL")
             _conn.executescript(SCHEMA)
+            for col in ("download_id TEXT", "import_tried INTEGER DEFAULT 0"):  # columns added after the first release
+                try:
+                    _conn.execute(f"ALTER TABLE grabs ADD COLUMN {col}")
+                except sqlite3.OperationalError:
+                    pass
         return _conn
 
 

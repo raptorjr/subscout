@@ -134,6 +134,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
   </div>
   <div class="card">
     <b>Behaviour</b>
+    <label class="chk"><input type="checkbox" id="auto_import"> When Radarr/Sonarr won't import a grab only because it's "not an upgrade", import it anyway (replaces the old file)</label>
     <label class="chk"><input type="checkbox" id="english_ok"> English-only files are acceptable (search them last)</label>
     <label class="chk"><input type="checkbox" id="auto_enabled"> Run automatically every night (scan + search)</label>
     <label>Hour of the nightly run (0–23)</label><input id="auto_hour" type="number" min="0" max="23">
@@ -252,7 +253,7 @@ async function loadGrabs(){
   const rows = await api('/api/grabs');
   $('grabList').innerHTML = rows.length ? rows.map(g => {
     const [cls, lbl] = GSTATE[g.state] || ['', g.state];
-    const btns = g.active ? `<button class="btn sec" onclick="grabAct(${g.id},'cancel',this)">Stop tracking</button>`
+    const btns = g.active ? (g.state==='needs_import' ? `<button class="btn" onclick="grabAct(${g.id},'import',this)">Import now</button> ` : '') + `<button class="btn sec" onclick="grabAct(${g.id},'cancel',this)">Stop tracking</button>`
       : `<button class="btn sec" onclick="grabAct(${g.id},'dismiss',this)">Dismiss</button>`
         + (['nosubs','failed'].includes(g.state) ? ` <button class="btn sec" onclick="grabAct(${g.id},'unhide',this)">Allow this release again</button>` : '');
     return `<div class="item"><div class="it"><b>${esc(g.label)}</b> <span class="pill ${cls}">${g.active?'<span class="spin" style="width:9px;height:9px;border-width:1.5px;margin-right:4px"></span>':''}${lbl}</span>
@@ -261,7 +262,7 @@ async function loadGrabs(){
       <div class="row">${btns}</div></div></div>`;
   }).join('') : '<div class="muted">Nothing grabbed yet.</div>';
 }
-async function grabAct(id, a, b){ await busy(b, () => post(`/api/grabs/${id}/${a}`)); if(a==='unhide') toast('This release will show up in search results again'); loadGrabs(); loadSummary(); }
+async function grabAct(id, a, b){ const r = await busy(b, () => post(`/api/grabs/${id}/${a}`)); if(r.msg) toast(r.msg); if(a==='unhide') toast('This release will show up in search results again'); loadGrabs(); loadSummary(); }
 async function checkGrabs(b){ const r = await busy(b, () => post('/api/grabs/check')); toast(r.msg); loadGrabs(); loadSummary(); }
 setInterval(() => { if(!$('grabs').classList.contains('hidden')) loadGrabs().catch(()=>{}); loadSummary().catch(()=>{}); }, 30000);
 
@@ -279,7 +280,7 @@ async function loadLog(){
   $('log').innerHTML = rows.map(r => `<div class="${r.level}">${new Date(r.ts*1000).toLocaleString()}  ${esc(r.msg)}</div>`).join('') || '<span class="muted">No activity yet.</span>';
 }
 
-const FIELDS = ['radarr_url','radarr_key','sonarr_url','sonarr_key','geek_url','geek_key','search_delay','daily_limit','english_ok','auto_enabled','auto_hour','auto_count'];
+const FIELDS = ['auto_import','radarr_url','radarr_key','sonarr_url','sonarr_key','geek_url','geek_key','search_delay','daily_limit','english_ok','auto_enabled','auto_hour','auto_count'];
 async function loadSettings(){
   settings = await api('/api/settings');
   FIELDS.forEach(k => { const e = $(k); if(e.type==='checkbox') e.checked = !!settings[k]; else e.value = settings[k] ?? ''; });

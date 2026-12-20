@@ -62,24 +62,53 @@ async def push(request: Request):
     b = await request.json()
     PUSHED.append(b)
     if "REJECTME" not in b["title"]:
-        QUEUE.append({"title": b["title"], "status": "downloading", "trackedDownloadStatus": "ok",
+        QUEUE.append({"title": b["title"], "downloadId": "SAB_" + str(len(PUSHED)), "status": "downloading", "trackedDownloadStatus": "ok",
                       "trackedDownloadState": "downloading", "size": 100, "sizeleft": 40, "timeleft": "00:05:00"})
-    if "REJECTME" in b["title"]:
-        return [{"title": b["title"], "rejected": True, "rejections": ["Not an upgrade for existing movie file"]}]
+    if "REJECTME" in b["title"] or "BluRay-NORDiCGRP" in b["title"]:
+        return [{"title": b["title"], "rejected": True, "rejections": [
+            "Existing file on disk has a equal or higher Custom Format score: 0", "Episode is not monitored"]}]
     return [{"title": b["title"], "rejected": False}]
+
+
+COMMANDS = []
 
 
 @app.get("/radarr/api/v3/release")
 @app.get("/sonarr/api/v3/release")
 def releases(request: Request):
+    p = dict(request.query_params)
+    SEARCHES.append(p)
+    if "seasonNumber" in p:   # Sonarr shows the obfuscated pack under a cleaned-up title
+        return [{"title": "Bron S01 1080p BluRay NORDiCGRP", "guid": "t2", "indexerId": 4}]
+    if "episodeId" in p:
+        return [{"title": "something else", "guid": "zzz", "indexerId": 4}]
     return [{"title": "Dune.Part.Two.2024.REJECTME.NORDiC.1080p-GRP2", "guid": "g-x", "indexerId": 3}]
+
+
+SEARCHES = []
+
+
+@app.get("/{a}/api/v3/manualimport")
+def manualimport(a: str, downloadId: str):
+    if a == "radarr":
+        return [{"path": f"/downloads/{downloadId}/movie.mkv", "movie": {"id": 1}, "quality": {"q": 1},
+                 "languages": [{"id": 1}], "releaseGroup": "GRP2", "rejections": [{"reason": "Not an upgrade"}]},
+                {"path": f"/downloads/{downloadId}/sample.mkv", "rejections": [{"reason": "Sample"}]}]
+    return [{"path": f"/downloads/{downloadId}/e1.mkv", "series": {"id": 7}, "episodes": [{"id": 700}],
+             "quality": {"q": 1}, "languages": [], "releaseGroup": "NORDiCGRP", "releaseType": "seasonPack"}]
+
+
+@app.post("/{a}/api/v3/command")
+async def command(a: str, request: Request):
+    COMMANDS.append(await request.json())
+    return {"id": 1}
 
 
 @app.post("/radarr/api/v3/release")
 @app.post("/sonarr/api/v3/release")
 async def grab(request: Request):
     GRABBED.append(await request.json())
-    QUEUE.append({"title": "Dune.Part.Two.2024.REJECTME.NORDiC.1080p-GRP2", "status": "downloading",
+    QUEUE.append({"title": "Dune.Part.Two.2024.REJECTME.NORDiC.1080p-GRP2", "downloadId": "SAB_X", "status": "downloading",
                   "trackedDownloadState": "downloading", "size": 100, "sizeleft": 100})
     return {}
 
@@ -112,7 +141,7 @@ async def sim(request: Request):
         for q in QUEUE:
             if q["title"] == b["title"]:
                 q.update(trackedDownloadStatus="warning", trackedDownloadState="importBlocked",
-                         statusMessages=[{"title": "x", "messages": ["Not an upgrade for existing movie file"]}])
+                         statusMessages=[{"title": "x", "messages": [b.get("msg", "Not an upgrade for existing movie file")]}])
     elif b["do"] == "import" and "movie" in b:
         m = next(m for m in MOVIES if m["id"] == b["movie"])
         m["movieFile"] = {"id": 900 + len(HIST) * 10 + len(PUSHED) + len(GRABBED), "relativePath": b["title"] + ".mkv", "releaseGroup": b["title"].split("-")[-1],
@@ -152,7 +181,7 @@ async def cf_put(a: str, i: int, request: Request):
 
 @app.get("/_state")
 def state():
-    return {"pushed": PUSHED, "grabbed": GRABBED, "cfs": CFS}
+    return {"pushed": PUSHED, "grabbed": GRABBED, "cfs": CFS, "commands": COMMANDS, "searches": SEARCHES}
 
 
 def item(title, guid, subs=None):

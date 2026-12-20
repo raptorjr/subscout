@@ -1,4 +1,6 @@
 """Radarr / Sonarr API helpers."""
+import re
+
 import httpx
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
@@ -62,16 +64,42 @@ class Arr:
                 rej += [r if isinstance(r, str) else r.get("reason", str(r)) for r in it.get("rejections", [])]
         return rej
 
-    def interactive_grab(self, title: str, **search_params):
-        """Run the app's own interactive search and grab the release with this exact title (overrides rejections)."""
-        releases = self._req("GET", "/release", params=search_params,
-                             timeout=httpx.Timeout(180.0, connect=10.0))
-        want = title.strip().lower()
-        for rel in releases or []:
-            if (rel.get("title") or "").strip().lower() == want:
-                self.post("/release", {"guid": rel["guid"], "indexerId": rel["indexerId"]})
+    def interactive_grab(self, title: str, guid: str, searches: list[dict]) -> bool:
+        """Run the app's own interactive search and grab this release from it (a manual grab ignores the
+        app's rejections and monitoring). Matches on the indexer's release id first, then on the title."""
+        want_guid = (guid or "").strip()
+        want_title = _norm(title)
+        for params in searches:
+            releases = self._req("GET", "/release", params=params, timeout=httpx.Timeout(180.0, connect=10.0))
+            hit = next((r for r in releases or [] if want_guid and (r.get("guid") == want_guid or
+                                                                     want_guid in (r.get("downloadUrl") or ""))), None) \
+                or next((r for r in releases or [] if _norm(r.get("title")) == want_title), None)
+            if hit:
+                self.post("/release", {"guid": hit["guid"], "indexerId": hit["indexerId"]})
                 return True
         return False
+
+    # ---- manual import -----------------------------------------------------
+    def manual_import(self, download_id: str) -> str:
+        """Import a finished download that the app refused to import automatically."""
+        items = self.get("/manualimport", downloadId=download_id, filterExistingFiles="false") or []
+        files = []
+        for it in items:
+            f = {"path": it["path"], "quality": it.get("quality"), "languages": it.get("languages") or [],
+                 "releaseGroup": it.get("releaseGroup"), "downloadId": download_id,
+                 "indexerFlags": it.get("indexerFlags") or 0}
+            if it.get("movie"):
+                f["movieId"] = it["movie"]["id"]
+            elif it.get("series") and it.get("episodes"):
+                f.update(seriesId=it["series"]["id"], episodeIds=[e["id"] for e in it["episodes"]],
+                         releaseType=it.get("releaseType") or "singleEpisode")
+            else:
+                continue  # sample, extra file, or something the app couldn't match
+            files.append(f)
+        if not files:
+            raise ArrError(f"{self.name} found no importable video file in that download")
+        self.post("/command", {"name": "ManualImport", "files": files, "importMode": "auto"})
+        return f"{len(files)} file(s)"
 
     # ---- custom formats ---------------------------------------------------
     def upsert_custom_format(self, name: str, specs: list[dict]):
@@ -81,6 +109,10 @@ class Arr:
             body["id"] = existing[name]["id"]
             return self.put(f"/customformat/{body['id']}", body)
         return self.post("/customformat", body)
+
+
+def _norm(t):
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
 
 
 def regex_spec(name: str, impl: str, regex: str):
