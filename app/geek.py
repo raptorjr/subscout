@@ -38,7 +38,8 @@ class Geek:
             time.sleep(wait)
         params = {**params, "apikey": self.key, "extended": 1, "limit": 100}
         try:
-            r = httpx.get(self.url, params=params, timeout=60, headers={"User-Agent": "SubScout/1.0"})
+            r = httpx.get(self.url, params=params, timeout=60, headers={"User-Agent": "SubScout/1.0"},
+                          follow_redirects=True)
         except httpx.HTTPError as e:
             raise GeekError(f"NZBGeek: cannot connect ({e})") from e
         finally:
@@ -92,7 +93,8 @@ class Geek:
         return self._call(p)
 
     def test(self):
-        r = httpx.get(self.url, params={"t": "caps", "apikey": self.key}, timeout=30)
+        r = httpx.get(self.url, params={"t": "caps", "apikey": self.key}, timeout=30,
+                      follow_redirects=True)
         if r.status_code >= 400:
             raise GeekError(f"NZBGeek HTTP {r.status_code}")
         root = ET.fromstring(r.text)

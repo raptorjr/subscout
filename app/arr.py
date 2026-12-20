@@ -19,14 +19,22 @@ class Arr:
     def _req(self, method, path, **kw):
         try:
             r = httpx.request(method, f"{self.base}/api/v3{path}", headers={"X-Api-Key": self.key},
-                              timeout=kw.pop("timeout", TIMEOUT), **kw)
+                              timeout=kw.pop("timeout", TIMEOUT), follow_redirects=True, **kw)
         except httpx.HTTPError as e:
             raise ArrError(f"{self.name}: cannot connect ({e.__class__.__name__}: {e})") from e
         if r.status_code == 401:
             raise ArrError(f"{self.name}: API key rejected (401)")
         if r.status_code >= 400:
             raise ArrError(f"{self.name}: HTTP {r.status_code} on {path}: {r.text[:300]}")
-        return r.json() if r.content else None
+        if not r.content:
+            if method == "GET":
+                raise ArrError(f"{self.name}: empty reply from {r.url} (HTTP {r.status_code}) — check the URL")
+            return None
+        try:
+            return r.json()
+        except ValueError as e:
+            raise ArrError(f"{self.name}: {r.url} did not return API data (HTTP {r.status_code}, "
+                           f"{r.headers.get('content-type', '?')}) — check the URL / URL base") from e
 
     def get(self, path, **params):
         return self._req("GET", path, params=params)

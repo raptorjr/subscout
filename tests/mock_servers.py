@@ -132,3 +132,13 @@ def geek(t: str, apikey: str = "", imdbid: str = "", tvdbid: str = "", season: s
         items = ""
     return Response(f'<?xml version="1.0"?><rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>'
                     f'<newznab:apilimits apicurrent="3" apimax="5000"/>{items}</channel></rss>', media_type="text/xml")
+
+
+@app.get("/redir/api/v3/system/status")
+def redir():
+    return Response(status_code=301, headers={"Location": "/sonarr/api/v3/system/status"})
+
+
+@app.get("/html/api/v3/system/status")
+def html():
+    return Response("<html>login</html>", media_type="text/html")
