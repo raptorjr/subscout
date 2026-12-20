@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>subscout</Name>
+  <Repository>ghcr.io/raptorjr/subscout:latest</Repository>
+  <Network>proxy-net</Network>
+  <MyIP>172.21.0.11</MyIP>
+  <WebUI>http://[IP]:[PORT:8790]/</WebUI>
+  <Overview>Finds Radarr/Sonarr files without Swedish/Norwegian subtitles and looks for better releases on NZBGeek.</Overview>
+  <Category>Downloaders: Tools:</Category>
+  <Config Name="Web UI port" Target="8790" Default="8790" Mode="tcp" Type="Port" Display="always" Required="true">8790</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/subscout" Mode="rw" Type="Path" Display="always" Required="true">/mnt/user/appdata/subscout</Config>
+  <Config Name="Time zone" Target="TZ" Default="Europe/Oslo" Type="Variable" Display="advanced">Europe/Oslo</Config>
+</Container>
