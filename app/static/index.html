@@ -20,12 +20,15 @@ main{padding:14px;max-width:1000px;margin:0 auto}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}
 .tile b{display:block;font-size:22px}.tile span{color:var(--mut);font-size:12px}
 .btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer;white-space:nowrap}
-.btn.sec{background:#2a313a}.btn.bad{background:var(--bad)}.btn:disabled{opacity:.5}
+.btn.sec{background:#2a313a}.btn.bad{background:var(--bad)}.btn:disabled{opacity:.55;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 input,select{background:#0d1014;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;width:100%}
 label{display:block;color:var(--mut);font-size:12px;margin:10px 0 4px}
 .chk{display:flex;align-items:center;gap:8px;color:var(--fg);font-size:14px}.chk input{width:auto}
-.job{display:none;padding:8px 14px;background:#16202c;border-bottom:1px solid var(--line);font-size:13px}
+.job{display:none;margin:0 -14px;padding:8px 14px;background:#16202c;border-top:1px solid var(--line);font-size:13px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.btn.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
 .bar{height:4px;background:#2a313a;border-radius:2px;margin-top:6px}.bar i{display:block;height:100%;background:var(--acc);border-radius:2px;width:0}
 .item{border-top:1px solid var(--line);padding:10px 2px}
 .item:first-child{border-top:0}
@@ -54,17 +57,17 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     <button data-tab="activity">Activity</button>
     <button data-tab="settings">Settings</button>
   </nav>
+<div class="job" id="job"><div class="row"><span id="jobspin" class="spin"></span><span id="jobmsg" style="flex:1"></span><button class="btn sec" id="stopBtn" onclick="post('/api/stop')">Stop</button><button class="btn sec" id="hideBtn" onclick="hideJob()">OK</button></div><div class="bar"><i id="jobbar"></i></div></div>
 </header>
-<div class="job" id="job"><div class="row"><span id="jobmsg" style="flex:1"></span><button class="btn sec" onclick="post('/api/stop')">Stop</button></div><div class="bar"><i id="jobbar"></i></div></div>
 
 <main>
 <section id="library">
   <div class="tiles" id="tiles"></div>
   <div class="card">
     <div class="row">
-      <button class="btn" onclick="scan()">Scan library</button>
-      <button class="btn" onclick="searchMissing()">Search next <span id="nextn">20</span> missing</button>
-      <button class="btn sec" id="searchSel" onclick="searchSelected()" disabled>Search selected</button>
+      <button class="btn jobbtn" data-job="Library scan" onclick="scan(this)">Scan library</button>
+      <button class="btn jobbtn" data-job="Search missing" onclick="searchMissing(this)">Search next <span id="nextn">20</span> missing</button>
+      <button class="btn sec jobbtn" data-job="Search" id="searchSel" onclick="searchSelected(this)" disabled>Search selected</button>
     </div>
     <div class="row" style="margin-top:10px">
       <select id="fStatus" style="flex:1;min-width:140px" onchange="loadItems()">
@@ -91,7 +94,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 <section id="groups" class="hidden">
   <div class="card">
     <p class="muted" style="margin-top:0">Release groups ranked by how often their releases have Swedish/Norwegian subs — learned from your library and from NZBGeek's subtitle info. Search results are sorted by this. Pin groups you trust.</p>
-    <button class="btn" onclick="syncCF()">Send to Radarr/Sonarr as custom formats</button>
+    <button class="btn" onclick="syncCF(this)">Send to Radarr/Sonarr as custom formats</button>
     <p class="muted" style="font-size:12px">Creates "SubScout - Nordic subs tag" and "SubScout - Nordic sub groups". Give them a positive score in your quality profiles to make Radarr/Sonarr prefer them automatically.</p>
   </div>
   <div class="card"><table><thead><tr><th>Group</th><th>Nordic subs</th><th>Seen</th><th>Score</th><th></th></tr></thead><tbody id="gtable"></tbody></table></div>
@@ -104,19 +107,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     <b>Radarr</b>
     <label>URL</label><input id="radarr_url" placeholder="http://192.168.1.2:7878">
     <label>API key (Radarr → Settings → General)</label><input id="radarr_key" type="password" autocomplete="off">
-    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('radarr')">Test</button><span id="t_radarr" class="muted"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('radarr', this)">Test</button><span id="t_radarr" class="muted"></span></div>
   </div>
   <div class="card">
     <b>Sonarr</b>
     <label>URL</label><input id="sonarr_url" placeholder="http://192.168.1.2:8989">
     <label>API key (Sonarr → Settings → General)</label><input id="sonarr_key" type="password" autocomplete="off">
-    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('sonarr')">Test</button><span id="t_sonarr" class="muted"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('sonarr', this)">Test</button><span id="t_sonarr" class="muted"></span></div>
   </div>
   <div class="card">
     <b>NZBGeek</b>
     <label>API URL</label><input id="geek_url">
     <label>API key (nzbgeek.info → My Account)</label><input id="geek_key" type="password" autocomplete="off">
-    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('geek')">Test</button><span id="t_geek" class="muted"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('geek', this)">Test</button><span id="t_geek" class="muted"></span></div>
     <label>Seconds between searches</label><input id="search_delay" type="number" min="2">
     <label>Max NZBGeek API calls SubScout may use per 24 h (Radarr/Sonarr use the same quota)</label><input id="daily_limit" type="number" min="1">
   </div>
@@ -127,7 +130,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     <label>Hour of the nightly run (0–23)</label><input id="auto_hour" type="number" min="0" max="23">
     <label>Files to search per night / per "Search next" click</label><input id="auto_count" type="number" min="1">
   </div>
-  <button class="btn" onclick="saveSettings()">Save settings</button>
+  <button class="btn" onclick="saveSettings(this)">Save settings</button>
 </section>
 </main>
 <div class="toast" id="toast"></div>
@@ -163,17 +166,29 @@ async function loadSummary(){
 }
 function tile(k){ if(k==='found'){ $('fStatus').value='missing'; $('fFound').value='nordic'; } else { $('fStatus').value=k; $('fFound').value='all'; } loadItems(); }
 
-let wasRunning = false;
+let wasRunning = false, jobRunning = false, jobHidden = false;
+function hideJob(){ jobHidden = true; $('job').style.display = 'none'; }
 function job(j){
+  jobRunning = !!j.running;
+  if(j.running) jobHidden = false;
+  document.querySelectorAll('.jobbtn').forEach(b => {
+    b.disabled = jobRunning || (b.id==='searchSel' && !selected.size);
+    b.classList.toggle('busy', jobRunning && (j.running===b.dataset.job || b.dataset.clicked==='1'));
+    if(!jobRunning) delete b.dataset.clicked;
+  });
+  $('jobspin').style.display = jobRunning ? '' : 'none';
+  $('stopBtn').style.display = jobRunning ? '' : 'none';
+  $('hideBtn').style.display = jobRunning ? 'none' : '';
   $('api').textContent = `NZBGeek calls last 24 h: ${j.api_today}` + (settings.daily_limit ? ` / ${settings.daily_limit}` : '');
-  $('job').style.display = (j.running || j.message) ? 'block' : 'none';
+  $('job').style.display = (j.running || (j.message && !jobHidden)) ? 'block' : 'none';
   $('jobmsg').textContent = (j.running ? j.running + ': ' : '') + (j.message||'') + (j.running && j.total ? ` (${j.progress}/${j.total})` : '');
   $('jobbar').style.width = j.total ? (100*j.progress/j.total)+'%' : (j.running ? '5%' : '100%');
-  document.querySelector('#job .btn').style.display = j.running ? '' : 'none';
-  if(wasRunning && !j.running){ loadSummary(); loadItems(); }
+  if(wasRunning && !j.running){ toast(j.message || 'Done'); loadSummary(); loadItems(); }
   wasRunning = !!j.running;
 }
-setInterval(async () => { try { job(await api('/api/job')); } catch(e){} }, 2000);
+setInterval(async () => { try { job(await api('/api/job')); } catch(e){} }, 1500);
+async function busy(btn, fn){ if(btn){ btn.disabled = true; btn.classList.add('busy'); } try { return await fn(); } finally { if(btn){ btn.disabled = false; btn.classList.remove('busy'); } } }
+async function startJob(btn, url, body){ if(btn){ btn.dataset.clicked='1'; btn.disabled = true; btn.classList.add('busy'); } jobHidden = false; try { job(await post(url, body)); } catch(e){ if(btn){ delete btn.dataset.clicked; btn.disabled = false; btn.classList.remove('busy'); } } }
 
 async function loadItems(){
   const p = new URLSearchParams({status:$('fStatus').value, kind:$('fKind').value, found:$('fFound').value, q:$('fQ').value});
@@ -193,7 +208,7 @@ async function loadItems(){
   }).join('') + (rows.length>=3000 ? '<div class="muted">Showing first 3000 — use the filter.</div>' : '');
   open.forEach(id => showResults(id));
 }
-function sel(e, id){ e.stopPropagation(); e.target.checked ? selected.add(id) : selected.delete(id); $('searchSel').disabled = !selected.size; $('searchSel').textContent = `Search selected (${selected.size})`; }
+function sel(e, id){ e.stopPropagation(); e.target.checked ? selected.add(id) : selected.delete(id); $('searchSel').disabled = !selected.size || jobRunning; $('searchSel').textContent = `Search selected (${selected.size})`; }
 function toggle(e, id){ if(open.has(id)) { open.delete(id); el(id).classList.add('hidden'); } else { open.add(id); el(id).classList.remove('hidden'); showResults(id); } }
 const el = id => $('res_'+id.replace(':','_'));
 
@@ -205,15 +220,15 @@ async function showResults(id){
       <div class="meta"><span class="pill ${r.status}">${esc(r.subs || LBL[r.status])}</span> ${src[r.subs_source]} · ${size(r.size)}${r.grp?' · '+esc(r.grp)+' ('+r.group_score+')':''}</div></div>
       <button class="btn ${r.grabbed_at?'sec':''}" onclick='grab(${JSON.stringify(id)}, ${JSON.stringify(r.guid)}, this)'>${r.grabbed_at?'Grabbed':'Grab'}</button></div>`).join('')
     : '<div class="muted">Not searched yet, or no releases found.</div>')
-    + `<div class="row" style="margin-top:8px"><button class="btn sec" onclick='searchOne(${JSON.stringify(id)})'>Search now</button>
+    + `<div class="row" style="margin-top:8px"><button class="btn sec jobbtn" data-job="Search" ${jobRunning?'disabled':''} onclick='searchOne(${JSON.stringify(id)}, this)'>Search now</button>
        <button class="btn sec" onclick='ignore(${JSON.stringify(id)})'>${$('fStatus').value==='ignored'?'Un-ignore':'Ignore'}</button></div>`;
 }
-async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonarr for download?')) return; b.disabled = true; const r = await post('/api/grab', {item_id:id, guid}); toast(r.msg); b.disabled = false; if(r.ok){ b.textContent='Grabbed'; b.classList.add('sec'); } }
+async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonarr for download?')) return; const r = await busy(b, () => post('/api/grab', {item_id:id, guid})); toast(r.msg); if(r.ok){ b.textContent='Grabbed'; b.classList.add('sec'); } }
 async function ignore(id){ await post(`/api/items/${encodeURIComponent(id)}/ignore`, {ignored: $('fStatus').value!=='ignored'}); open.delete(id); loadItems(); loadSummary(); }
-async function scan(){ job(await post('/api/scan')); }
-async function searchMissing(){ job(await post('/api/search', {limit: settings.auto_count || 20})); }
-async function searchSelected(){ job(await post('/api/search', {ids:[...selected]})); selected.clear(); $('searchSel').disabled = true; $('searchSel').textContent='Search selected'; }
-async function searchOne(id){ job(await post('/api/search', {ids:[id]})); }
+async function scan(b){ await startJob(b, '/api/scan'); }
+async function searchMissing(b){ await startJob(b, '/api/search', {limit: settings.auto_count || 20}); }
+async function searchSelected(b){ const ids = [...selected]; selected.clear(); document.querySelectorAll('.ih input').forEach(c => c.checked = false); $('searchSel').textContent='Search selected'; await startJob(b, '/api/search', {ids}); }
+async function searchOne(id, b){ await startJob(b, '/api/search', {ids:[id]}); }
 
 async function loadGroups(){
   const rows = await api('/api/groups');
@@ -222,7 +237,7 @@ async function loadGroups(){
     : '<tr><td colspan="5" class="muted">Nothing learned yet — scan and search first.</td></tr>';
 }
 async function pin(g, p){ await post(`/api/groups/${encodeURIComponent(g)}/pin`, {pinned:p}); loadGroups(); }
-async function syncCF(){ const r = await post('/api/customformats'); toast(r.msg); }
+async function syncCF(b){ const r = await busy(b, () => post('/api/customformats')); toast(r.msg); }
 
 async function loadLog(){
   const rows = await api('/api/log');
@@ -235,12 +250,13 @@ async function loadSettings(){
   FIELDS.forEach(k => { const e = $(k); if(e.type==='checkbox') e.checked = !!settings[k]; else e.value = settings[k] ?? ''; });
   $('nextn').textContent = settings.auto_count || 20;
 }
-async function saveSettings(){
+async function saveSettings(b, quiet){ return busy(b, () => doSave(quiet)); }
+async function doSave(quiet){
   const body = {};
   FIELDS.forEach(k => { const e = $(k); body[k] = e.type==='checkbox' ? e.checked : e.type==='number' ? Number(e.value) : e.value.trim(); });
-  settings = await post('/api/settings', body); toast('Saved'); loadSettings();
+  settings = await post('/api/settings', body); if(!quiet) toast('Saved'); await loadSettings();
 }
-async function test(w){ await saveSettings(); $('t_'+w).textContent = 'Testing…'; const r = await post('/api/test/'+w); $('t_'+w).textContent = r.msg; $('t_'+w).style.color = r.ok ? 'var(--ok)' : 'var(--bad)'; }
+async function test(w, b){ $('t_'+w).textContent = 'Testing…'; $('t_'+w).style.color = ''; const r = await busy(b, async () => { await doSave(true); return post('/api/test/'+w); }); $('t_'+w).textContent = r.msg; $('t_'+w).style.color = r.ok ? 'var(--ok)' : 'var(--bad)'; }
 
 loadSettings().then(loadSummary).then(s => { if(s.last_scan) loadItems(); else document.querySelector('[data-tab=settings]').click(); });
 </script>
