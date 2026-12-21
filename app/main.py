@@ -41,6 +41,12 @@ def test(what: str):
         if what == "sonarr":
             v = Arr(s["sonarr_url"], s["sonarr_key"], "Sonarr").status()
             return {"ok": True, "msg": f"Sonarr {v.get('version')} OK"}
+        if what == "media":
+            from . import probe
+            sample = [r["path"] for r in db.q("SELECT path FROM items WHERE path IS NOT NULL "
+                                              "GROUP BY kind ORDER BY RANDOM() LIMIT 2")]
+            sample += [r["path"] for r in db.q("SELECT path FROM items WHERE path IS NOT NULL ORDER BY RANDOM() LIMIT 3")]
+            return probe.check_access(sample, probe.parse_maps(s.get("path_maps")))
         if what == "geek":
             Geek(s).test()
             return {"ok": True, "msg": "NZBGeek API key OK"}
@@ -152,6 +158,14 @@ def grab_action(grab_id: int, action: str):
     else:
         raise HTTPException(404)
     return {"ok": True}
+
+
+@app.post("/api/items/ignore")
+def ignore_many(body: dict = Body(...)):
+    ids = list(body.get("ids") or [])
+    for i in ids:
+        db.x("UPDATE items SET ignored=? WHERE id=?", (1 if body.get("ignored") else 0, i))
+    return {"ok": True, "msg": f"{'Ignored' if body.get('ignored') else 'Un-ignored'} {len(ids)} file(s)"}
 
 
 @app.post("/api/items/{item_id}/ignore")

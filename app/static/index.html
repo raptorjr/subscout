@@ -68,7 +68,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     <div class="row">
       <button class="btn jobbtn" data-job="Library scan" onclick="scan(this)">Scan library</button>
       <button class="btn jobbtn" data-job="Search missing" onclick="searchMissing(this)">Search next <span id="nextn">20</span> in list</button>
-      <button class="btn sec jobbtn" data-job="Search" id="searchSel" onclick="searchSelected(this)" disabled>Search selected</button>
+    </div>
+    <div class="row" id="selBar" style="margin-top:10px">
+      <button class="btn sec" onclick="selectAll()">Select all shown</button>
+      <span id="selActions" class="row hidden">
+        <button class="btn sec jobbtn" data-job="Search" id="searchSel" onclick="searchSelected(this)">Search selected</button>
+        <button class="btn sec" id="ignoreSel" onclick="ignoreSelected(this)">Ignore selected</button>
+        <button class="btn sec" onclick="clearSel()">Clear</button>
+      </span>
     </div>
     <div class="row" style="margin-top:10px">
       <select id="fStatus" style="flex:1;min-width:140px" onchange="loadItems()">
@@ -131,6 +138,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
     <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('geek', this)">Test</button><span id="t_geek" class="muted"></span></div>
     <label>Seconds between searches</label><input id="search_delay" type="number" min="2">
     <label>Max NZBGeek API calls SubScout may use per 24 h (Radarr/Sonarr use the same quota)</label><input id="daily_limit" type="number" min="1">
+  </div>
+  <div class="card">
+    <b>Media files</b>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">Closed captions are hidden inside the video and Radarr/Sonarr don't report them. To find them, SubScout needs read access to your media: in Unraid, add a Path to the SubScout container with the same container path Radarr/Sonarr use (e.g. /media), pointing to the same share, access mode read only.</p>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="probe_files"> Look inside files without subtitles for closed captions</label>
+    <label>Path mapping — only if SubScout's container path differs. One per line: Radarr/Sonarr path => SubScout path</label>
+    <textarea id="path_maps" rows="2" placeholder="/media => /mnt/media" style="background:#0d1014;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;width:100%"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn sec" onclick="test('media', this)">Test</button><span id="t_media" class="muted"></span></div>
   </div>
   <div class="card">
     <b>Behaviour</b>
@@ -213,14 +228,29 @@ async function loadItems(){
       : r.best_found==='english' ? '<span class="pill english">English release found</span>'
       : r.best_found==='nothing' ? '<span class="pill">nothing better</span>' : '';
     return `<div class="item"><div class="ih" onclick="toggle(event,'${r.id}')">
-      <input type="checkbox" ${selected.has(r.id)?'checked':''} onclick="sel(event,'${r.id}')">
+      <input type="checkbox" data-id="${r.id}" ${selected.has(r.id)?'checked':''} onclick="sel(event,'${r.id}')">
       <div class="it"><b>${name}</b> <span class="pill ${r.status}">${LBL[r.status]}</span> ${found}
       <div class="meta">${esc(r.file_name)} · ${esc(r.quality||'')} ${size(r.size)}${r.subs?' · subs: '+esc(r.subs):''}</div></div></div>
       <div class="res ${open.has(r.id)?'':'hidden'}" id="res_${r.id.replace(':','_')}"></div></div>`;
   }).join('') + (rows.length>=3000 ? '<div class="muted">Showing first 3000 — use the filter.</div>' : '');
   open.forEach(id => showResults(id));
+  updSel();
 }
-function sel(e, id){ e.stopPropagation(); e.target.checked ? selected.add(id) : selected.delete(id); $('searchSel').disabled = !selected.size || jobRunning; $('searchSel').textContent = `Search selected (${selected.size})`; }
+function sel(e, id){ e.stopPropagation(); e.target.checked ? selected.add(id) : selected.delete(id); updSel(); }
+function updSel(){
+  const n = selected.size, ign = $('fStatus').value === 'ignored';
+  $('selActions').classList.toggle('hidden', !n);
+  $('searchSel').disabled = !n || jobRunning; $('searchSel').textContent = `Search (${n})`;
+  $('ignoreSel').textContent = `${ign ? 'Un-ignore' : 'Ignore'} (${n})`;
+}
+function selectAll(){ document.querySelectorAll('.ih input[data-id]').forEach(c => { c.checked = true; selected.add(c.dataset.id); }); updSel(); }
+function clearSel(){ selected.clear(); document.querySelectorAll('.ih input').forEach(c => c.checked = false); updSel(); }
+async function ignoreSelected(b){
+  const ids = [...selected], ign = $('fStatus').value !== 'ignored';
+  if(ign && !confirm(`Ignore ${ids.length} file(s)? They won't be searched until you un-ignore them (filter: Ignored).`)) return;
+  const res = await busy(b, () => post('/api/items/ignore', {ids, ignored: ign}));
+  toast(res.msg); clearSel(); loadItems(); loadSummary();
+}
 function toggle(e, id){ if(open.has(id)) { open.delete(id); el(id).classList.add('hidden'); } else { open.add(id); el(id).classList.remove('hidden'); showResults(id); } }
 const el = id => $('res_'+id.replace(':','_'));
 
@@ -242,7 +272,7 @@ async function grab(id, guid, b){ if(!confirm('Send this release to Radarr/Sonar
 async function ignore(id){ await post(`/api/items/${encodeURIComponent(id)}/ignore`, {ignored: $('fStatus').value!=='ignored'}); open.delete(id); loadItems(); loadSummary(); }
 async function scan(b){ await startJob(b, '/api/scan'); }
 async function searchMissing(b){ await startJob(b, '/api/search', {limit: settings.auto_count || 20, filter: {status:$('fStatus').value, kind:$('fKind').value, found:$('fFound').value, q:$('fQ').value}}); }
-async function searchSelected(b){ const ids = [...selected]; selected.clear(); document.querySelectorAll('.ih input').forEach(c => c.checked = false); $('searchSel').textContent='Search selected'; await startJob(b, '/api/search', {ids}); }
+async function searchSelected(b){ const ids = [...selected]; clearSel(); await startJob(b, '/api/search', {ids}); }
 async function searchOne(id, b){ await startJob(b, '/api/search', {ids:[id]}); }
 
 const GSTATE = {sent:['','Sent'], downloading:['english','Downloading'], needs_import:['english','Needs manual import'],
@@ -280,7 +310,7 @@ async function loadLog(){
   $('log').innerHTML = rows.map(r => `<div class="${r.level}">${new Date(r.ts*1000).toLocaleString()}  ${esc(r.msg)}</div>`).join('') || '<span class="muted">No activity yet.</span>';
 }
 
-const FIELDS = ['auto_import','radarr_url','radarr_key','sonarr_url','sonarr_key','geek_url','geek_key','search_delay','daily_limit','english_ok','auto_enabled','auto_hour','auto_count'];
+const FIELDS = ['probe_files','path_maps','auto_import','radarr_url','radarr_key','sonarr_url','sonarr_key','geek_url','geek_key','search_delay','daily_limit','english_ok','auto_enabled','auto_hour','auto_count'];
 async function loadSettings(){
   settings = await api('/api/settings');
   FIELDS.forEach(k => { const e = $(k); if(e.type==='checkbox') e.checked = !!settings[k]; else e.value = settings[k] ?? ''; });

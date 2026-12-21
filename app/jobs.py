@@ -8,7 +8,7 @@ import traceback
 from . import db
 from .arr import Arr, ArrError, regex_spec
 from .geek import Geek, GeekError, LimitReached
-from . import tracker
+from . import probe, tracker
 from .langs import classify, names, parse_language_list, parse_release_name, release_group
 
 _state = {"running": None, "progress": 0, "total": 0, "message": "", "started": None, "stop": False}
@@ -72,7 +72,7 @@ def scan():
             codes = parse_language_list(mi.get("subtitles"))
             iid = f"movie:{f['id']}"
             seen.add(iid)
-            _upsert_item(iid, kind="movie", arr_id=m["id"], file_id=f["id"], title=m.get("title"),
+            _upsert_item(iid, kind="movie", arr_id=m["id"], file_id=f["id"], title=m.get("title"), path=f.get("path"),
                          year=m.get("year"), imdb=m.get("imdbId"), file_name=f.get("relativePath"),
                          release_group=f.get("releaseGroup") or release_group(f.get("relativePath") or ""),
                          quality=((f.get("quality") or {}).get("quality") or {}).get("name"),
@@ -102,6 +102,7 @@ def scan():
                 iid = f"ep:{f['id']}"
                 seen.add(iid)
                 _upsert_item(iid, kind="episode", arr_id=se["id"], file_id=f["id"], title=se.get("title"),
+                             path=f.get("path"),
                              year=se.get("year"), series_title=se.get("title"),
                              season=f.get("seasonNumber"), episode=fe[0]["episodeNumber"] if fe else None,
                              tvdb=se.get("tvdbId"), series_id=se["id"],
@@ -110,6 +111,8 @@ def scan():
                              quality=((f.get("quality") or {}).get("quality") or {}).get("name"),
                              size=f.get("size"), subs=names(codes), status=_status(codes, bool(mi)), scanned_at=now)
             _state["progress"] += 1
+    if s.get("probe_files") and not _state["stop"]:
+        _probe_files(s)
     if not _state["stop"]:
         # remove files that no longer exist in Radarr/Sonarr
         for r in db.q("SELECT id FROM items"):
@@ -123,7 +126,50 @@ def scan():
     db.log(_state["message"])
 
 
-_ITEM_COLS = ["kind", "arr_id", "file_id", "title", "year", "series_title", "season", "episode", "imdb", "tvdb",
+def _probe_files(s):
+    """Look inside files that seem to lack subtitles: closed captions, or tracks Radarr/Sonarr didn't report."""
+    maps = probe.parse_maps(s.get("path_maps"))
+    rows = db.q("SELECT id, path, size, status FROM items WHERE status IN ('none','unknown') AND path IS NOT NULL")
+    _state.update(total=len(rows), progress=0)
+    unreachable = cc = fixed = 0
+    for i, r in enumerate(rows):
+        if _state["stop"]:
+            return
+        _state.update(progress=i, message=f"Looking inside files for captions ({i}/{len(rows)})")
+        lp = probe.local_path(r["path"], maps)
+        if not lp:
+            unreachable += 1
+            if unreachable >= 20 and unreachable == i + 1:
+                break  # media isn't mounted at all — no point checking the rest
+            continue
+        try:
+            res = probe.cached_probe(f"{r['id']}:{r['size']}", lp)
+        except Exception as e:  # noqa: BLE001
+            db.log(f"ffprobe {lp}: {e}", "warn")
+            continue
+        codes = set(res["subs"])
+        if res["cc"]:
+            codes.add("en")
+        status = classify(codes)
+        if status == "none":
+            if r["status"] == "unknown" and not res["has_sub_tracks"]:
+                db.x("UPDATE items SET status='none' WHERE id=?", (r["id"],))  # now we know: no subtitles
+                fixed += 1
+            continue
+        label = names(codes - ({"en"} if res["cc"] and "en" not in res["subs"] else set()))
+        if res["cc"] and "en" not in res["subs"]:
+            label = ", ".join(x for x in (label, "English (captions)") if x)
+        db.x("UPDATE items SET status=?, subs=?, cc=? WHERE id=?", (status, label, int(res["cc"]), r["id"]))
+        cc += int(res["cc"])
+        fixed += 1
+    _state["progress"] = _state["total"]
+    if unreachable and unreachable == len(rows):
+        db.log("Can't reach the media files, so closed captions aren't detected — see Settings → Media files", "warn")
+    elif cc or fixed:
+        db.log(f"Looked inside files: {cc} with closed captions, {fixed} updated")
+
+
+_ITEM_COLS = ["path", "cc", "kind", "arr_id", "file_id", "title", "year", "series_title", "season", "episode", "imdb", "tvdb",
               "series_id", "episode_ids", "file_name", "release_group", "quality", "size", "subs", "status",
               "scanned_at"]
 

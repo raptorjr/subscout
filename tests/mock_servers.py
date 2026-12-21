@@ -13,14 +13,14 @@ MOVIES = [
      "movieFile": {"id": 12, "relativePath": "Oppenheimer.2023.NORDiC.1080p.WEB-DL-NORViNE.mkv", "releaseGroup": "NORViNE",
                    "size": 7_000_000_000, "quality": {"quality": {"name": "WEBDL-1080p"}}, "mediaInfo": {"subtitles": "English/Swedish/Norwegian/Danish"}}},
     {"id": 3, "title": "Heat", "year": 1995, "imdbId": "tt0113277", "hasFile": True,
-     "movieFile": {"id": 13, "relativePath": "Heat.1995.720p-GRP.mkv", "releaseGroup": "GRP",
+     "movieFile": {"id": 13, "relativePath": "Heat.1995.720p-GRP.mkv", "path": "/media/movies/Heat.mkv", "releaseGroup": "GRP",
                    "size": 4_000_000_000, "quality": {"quality": {"name": "Bluray-720p"}}, "mediaInfo": {"subtitles": ""}}},
     {"id": 4, "title": "No File", "year": 2020, "hasFile": False},
 ]
 SERIES = [{"id": 7, "title": "Bron", "year": 2011, "tvdbId": 252019, "statistics": {"episodeFileCount": 2}}]
-EPFILES = [{"id": 70, "seasonNumber": 1, "relativePath": "Bron.S01E01.1080p-XYZ.mkv", "releaseGroup": "XYZ",
+EPFILES = [{"id": 70, "seasonNumber": 1, "relativePath": "Bron.S01E01.1080p-XYZ.mkv", "path": "/media/series/Bron/e1.mkv", "releaseGroup": "XYZ",
             "quality": {"quality": {"name": "HDTV-1080p"}}, "size": 1, "mediaInfo": {"subtitles": "eng"}},
-           {"id": 71, "seasonNumber": 1, "relativePath": "Bron.S01E02.1080p-XYZ.mkv", "releaseGroup": "XYZ",
+           {"id": 71, "seasonNumber": 1, "relativePath": "Bron.S01E02.1080p-XYZ.mkv", "path": "/media/series/Bron/e2.mkv", "releaseGroup": "XYZ",
             "quality": {"quality": {"name": "HDTV-1080p"}}, "size": 1, "mediaInfo": {}}]
 EPISODES = [{"id": 700, "seasonNumber": 1, "episodeNumber": 1, "episodeFileId": 70},
             {"id": 701, "seasonNumber": 1, "episodeNumber": 2, "episodeFileId": 71}]
